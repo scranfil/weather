@@ -1,6 +1,6 @@
 import { APP_USER_AGENT } from './js/config.js';
 
-const CACHE_NAME = 'weather-pwa-v15';
+const CACHE_NAME = 'weather-pwa-v16';
 const APP_SHELL = [
   './',
   './index.html',
@@ -105,7 +105,9 @@ function rememberAlertId(id) {
 
 self.addEventListener('install', event => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL))
+    caches.open(CACHE_NAME).then(cache => cache.addAll(
+      APP_SHELL.map(url => new Request(new URL(url, self.location.href), { cache: 'reload' }))
+    ))
   );
   self.skipWaiting();
 });
@@ -159,7 +161,7 @@ function isNwsProxyPath(url) {
 
 async function networkFirst(request) {
   try {
-    const response = await fetch(request);
+    const response = await fetch(request, { cache: 'no-cache' });
     if (response && response.ok && response.type === 'basic') {
       const copy = response.clone();
       const cache = await caches.open(CACHE_NAME);
@@ -213,7 +215,7 @@ self.addEventListener('fetch', event => {
 
   if (event.request.mode === 'navigate') {
     event.respondWith(
-      fetch(event.request).then(response => {
+      fetch(event.request, { cache: 'no-cache' }).then(response => {
         if (response && response.ok) {
           const copy = response.clone();
           caches.open(CACHE_NAME).then(cache => cache.put('./index.html', copy));
