@@ -105,7 +105,7 @@
     </div>
 
     <main class="max-w-7xl mx-auto px-4 sm:px-6 pt-2 pb-12">
-        <div id="alerts-section" class="mb-6 hidden">
+        <div id="alerts-section" class="mb-6">
             <div class="section-title flex items-center justify-between gap-x-3 mb-3 px-1">
                 <div class="flex items-center gap-x-3">
                     <i class="fa-solid fa-triangle-exclamation text-orange-300" aria-hidden="true"></i>
@@ -116,6 +116,7 @@
                     Enable notifications
                 </button>
             </div>
+            <p id="alerts-status" class="text-sm text-zinc-400 px-1 mb-2" role="status">Alert status not yet available.</p>
             <div id="alerts-list" class="space-y-2"></div>
         </div>
 
@@ -128,14 +129,16 @@
                             <h1 id="location-name" class="text-4xl font-semibold tracking-tighter"></h1>
                             <div id="freshness-badge" class="px-2.5 py-0.5 bg-white/20 text-xs font-medium rounded-full flex items-center gap-x-1" aria-live="polite">
                                 <div id="freshness-badge-dot" class="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-pulse" aria-hidden="true"></div>
-                                <span id="freshness-badge-label">Live</span>
+                                <span id="freshness-badge-label">Waiting</span>
                             </div>
                         </div>
                         <div id="current-date" class="text-blue-200 text-sm font-medium mb-3"></div>
+                        <p id="weather-data-status" class="text-blue-100 text-xs leading-relaxed mb-3">Weather data not yet available.</p>
 
                         <div id="main-alert-strip" class="main-alert-strip hidden rounded-2xl px-4 py-2.5 text-sm text-amber-50 mb-3 flex items-center gap-x-2 font-medium" role="status">
                             <i class="fa-solid fa-triangle-exclamation text-amber-300" aria-hidden="true"></i>
                             <span id="main-alert-strip-text"></span>
+                            <a class="alert-link" href="#alerts-section">View alert details</a>
                         </div>
 
                         <div id="right-now-insight" class="right-now-insight insight-chip hidden rounded-2xl px-4 py-2.5 text-sm text-blue-50 mb-3 flex items-center gap-x-2">
@@ -199,6 +202,18 @@
             </div>
         </section>
 
+        <section class="mb-8" aria-labelledby="precipitation-heading">
+            <div class="section-title flex items-center gap-x-3 mb-4 px-1" id="precipitation-heading">
+                <i class="fa-solid fa-droplet text-blue-400" aria-hidden="true"></i>
+                <span>Precipitation outlook</span>
+            </div>
+            <div class="precip-outlook rounded-2xl p-4 sm:p-5">
+                <p id="precipitation-summary" class="text-sm text-zinc-300">Precipitation forecast not yet available.</p>
+                <div id="precipitation-timeline" class="precip-timeline" aria-label="15-minute precipitation forecast"></div>
+                <p id="precipitation-source" class="text-xs text-zinc-400 mt-3">Open-Meteo forecast · amount per 15 minutes, not radar or observed precipitation</p>
+            </div>
+        </section>
+
         <!-- Hourly Forecast -->
         <section class="mb-8" aria-labelledby="hourly-heading">
             <div class="flex items-center justify-between mb-4 px-1">
@@ -231,7 +246,7 @@
                     <span>Live Radar</span>
                 </div>
                 <div class="text-xs text-zinc-400 text-right">
-                    <span id="radar-location" class="text-zinc-300"></span><span id="radar-location-sep" class="hidden"> &nbsp;·&nbsp; </span>Updated <span id="last-updated">--:--</span>
+                    <span id="radar-location" class="text-zinc-300"></span><span id="radar-location-sep" class="hidden"> &nbsp;·&nbsp; </span>Weather fetched <span id="last-updated">--:--</span>
                     &nbsp;<span id="refresh-indicator" class="hidden text-blue-400"><i class="fa-solid fa-arrows-rotate fa-spin" aria-hidden="true"></i></span>
                 </div>
             </div>
@@ -319,7 +334,7 @@
                 <span id="footer-location" class="text-zinc-300 truncate">--</span>
             </div>
             <div class="flex items-center gap-x-2 text-zinc-500">
-                <span>Weather updated</span>
+                <span>Weather fetched</span>
                 <time id="footer-updated" datetime="">--:--</time>
             </div>
         </footer>

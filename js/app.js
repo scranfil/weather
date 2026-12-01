@@ -1,5 +1,5 @@
 import { STALE_DATA_MS } from './config.js';
-import { enableAlertNotifications, syncNotificationPermission } from './alerts.js';
+import { enableAlertNotifications, syncNotificationPermission, updateAlertStatus } from './alerts.js';
 import {
   addCurrentToFavorites,
   goHome,
@@ -18,7 +18,10 @@ import {
   closeForecastModal,
   setOfflineState,
   updateFreshnessBadge,
+  updateDataStatus,
   updateHourlyForecast,
+  updatePrecipitationTimeline,
+  updateStaleBanner,
   updateUnitToggleButton
 } from './ui.js';
 import { fetchWeather, initializeAlertDismissals, manualRefresh, startAutoRefresh, toggleTempUnit } from './weather.js';
@@ -47,8 +50,8 @@ function initializeWeatherApp() {
   updateFreshnessBadge();
   loadDefaultWeather();
 
-  window.addEventListener('online', () => { setOfflineState(false); updateFreshnessBadge(); manualRefresh(); });
-  window.addEventListener('offline', () => { setOfflineState(true); updateFreshnessBadge(); });
+  window.addEventListener('online', () => { setOfflineState(false); updateAlertStatus(); manualRefresh(); });
+  window.addEventListener('offline', () => { setOfflineState(true); updateAlertStatus(); });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && state.lastWeatherFetchAt && (Date.now() - state.lastWeatherFetchAt) > STALE_DATA_MS) {
       fetchWeather(state.currentLat, state.currentLon, state.currentLocationName, { silent: true });
@@ -105,7 +108,13 @@ startAutoRefresh();
 setInterval(() => {
   pruneLightningStrikes();
   renderLightningStrikes();
-  updateFreshnessBadge();
+  updateStaleBanner();
+  updateDataStatus(state.cachedWeatherPayload);
+  updatePrecipitationTimeline(state.cachedWeatherPayload?.precipitationTimeline, {
+    hourlyPeriods: state.cachedWeatherPayload?.hourlyPeriods,
+    timeZone: state.cachedWeatherPayload?.timeZone
+  });
+  updateAlertStatus();
 }, 60000);
 
 if (document.readyState === 'complete') initializeWeatherApp();

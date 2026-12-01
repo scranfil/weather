@@ -582,7 +582,7 @@ export function resetLocationScopedUI() {
   if (alertPolygonLayer) alertPolygonLayer.clearLayers();
   const alertsSection = document.getElementById('alerts-section');
   const alertsList = document.getElementById('alerts-list');
-  if (alertsSection) alertsSection.classList.add('hidden');
+  if (alertsSection) alertsSection.classList.remove('hidden');
   if (alertsList) alertsList.replaceChildren();
 }
 

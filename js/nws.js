@@ -182,6 +182,48 @@ export async function fetchOpenMeteoExtras(lat, lon) {
   }
 }
 
+export async function fetchPrecipitationTimeline(lat, lon) {
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}`
+    + '&minutely_15=precipitation&forecast_minutely_15=16&timeformat=unixtime&timezone=auto';
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let response;
+    try {
+      response = await fetchWithTimeout(url, {}, 8000);
+    } catch (error) {
+      if (attempt === 0 && navigator.onLine !== false) {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        continue;
+      }
+      console.warn('Unable to retrieve precipitation forecast:', error);
+      return null;
+    }
+    if (response.ok) {
+      try {
+        return await response.json();
+      } catch (error) {
+        console.warn('Invalid precipitation forecast response:', error);
+        return null;
+      }
+    }
+    const temporary = response.status === 429 || response.status >= 500;
+    if (temporary && attempt === 0 && navigator.onLine !== false) {
+      const retryAfter = response.headers.get('Retry-After');
+      const seconds = Number(retryAfter);
+      const retryMs = retryAfter && Number.isFinite(seconds) && seconds >= 0
+        ? seconds * 1000 : retryAfter ? Date.parse(retryAfter) - Date.now() : 1000;
+      if (Number.isFinite(retryMs) && retryMs > 3000) {
+        console.warn(`Unable to retrieve precipitation forecast: HTTP ${response.status}; retry deferred by provider`);
+        return null;
+      }
+      await new Promise(resolve => setTimeout(resolve, Math.max(1000, retryMs || 0)));
+      continue;
+    }
+    console.warn(`Unable to retrieve precipitation forecast: HTTP ${response.status}`);
+    return null;
+  }
+  return null;
+}
+
 export async function fetchSunTimes(lat, lon) {
   const res = await fetchWithTimeout(`https://api.sunrise-sunset.org/json?lat=${lat}&lng=${lon}&formatted=0`, {}, 8000);
   if (!res.ok) throw new Error('Sun data failed');

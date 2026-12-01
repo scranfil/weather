@@ -1,4 +1,4 @@
-import { DISMISSED_ALERTS_KEY } from './config.js';
+import { DISMISSED_ALERTS_KEY, STALE_DATA_MS } from './config.js';
 import { fetchWithTimeout } from './net.js';
 import { updateAlertPolygons } from './radar.js';
 import { state } from './state.js';
@@ -140,32 +140,31 @@ export function updateAlerts(features) {
   list.replaceChildren();
 
   const visibleFeatures = (features || []).filter(feature => !isAlertDismissed(feature));
+  section.classList.remove('hidden');
   if (!visibleFeatures.length) {
-    section.classList.add('hidden');
+    document.getElementById('enable-alerts-btn')?.classList.add('hidden');
     return;
   }
-
-  section.classList.remove('hidden');
   updateEnableAlertsButton();
-  visibleFeatures.slice(0, 3).forEach((feature, idx) => {
+  visibleFeatures.forEach((feature, idx) => {
     const props = feature.properties || {};
     const severity = (props.severity || 'Unknown').toLowerCase();
     const eventName = props.event || 'Weather Alert';
     const headline = props.headline || props.description || 'Stay weather-aware in your area.';
-    const effective = props.effective ? new Date(props.effective) : null;
+    const sentAt = Date.parse(props.sent);
     const description = props.description || '';
     const areaDesc = props.areaDesc || '';
-    const expires = props.expires ? new Date(props.expires) : null;
+    const expiresAt = Date.parse(props.expires);
 
     const card = document.createElement('div');
     const variant = severity.includes('moderate') ? 'warning' : severity.includes('minor') ? 'watch' : '';
-    card.className = `alert-card ${variant} rounded-2xl p-4 cursor-pointer select-none`;
+    card.className = `alert-card ${variant} rounded-2xl p-4`;
 
-    const timeText = effective
-      ? effective.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
-      : 'Now';
-    const expiresText = expires
-      ? expires.toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+    const timeText = Number.isFinite(sentAt)
+      ? new Date(sentAt).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+      : 'time unavailable';
+    const expiresText = Number.isFinite(expiresAt)
+      ? new Date(expiresAt).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })
       : '';
 
     const detailId = `alert-detail-${idx}`;
@@ -182,7 +181,7 @@ export function updateAlerts(features) {
     sevEl.textContent = severity;
     const dismissBtn = document.createElement('button');
     dismissBtn.type = 'button';
-    dismissBtn.className = 'text-zinc-400 hover:text-white transition-colors';
+    dismissBtn.className = 'alert-dismiss text-zinc-300 hover:text-white transition-colors';
     dismissBtn.setAttribute('aria-label', `Dismiss ${eventName}`);
     const dismissIcon = document.createElement('i');
     dismissIcon.className = 'fa-solid fa-xmark text-xs';
@@ -194,7 +193,8 @@ export function updateAlerts(features) {
     });
     const chevron = document.createElement('i');
     chevron.className = 'fa-solid fa-chevron-down text-zinc-400 text-xs transition-transform duration-300 alert-chevron';
-    rightHeader.append(sevEl, dismissBtn, chevron);
+    chevron.setAttribute('aria-hidden', 'true');
+    rightHeader.append(sevEl, dismissBtn);
     header.append(eventEl, rightHeader);
 
     const headLineEl = document.createElement('div');
@@ -207,7 +207,8 @@ export function updateAlerts(features) {
 
     const detailWrap = document.createElement('div');
     detailWrap.id = detailId;
-    detailWrap.className = 'alert-detail overflow-hidden max-h-0 transition-all duration-300 ease-in-out';
+    detailWrap.className = 'alert-detail';
+    detailWrap.hidden = true;
     const inner = document.createElement('div');
     inner.className = 'mt-3 pt-3 border-t border-white/10 space-y-3';
 
@@ -222,6 +223,17 @@ export function updateAlerts(features) {
       areaBlock.append(areaTitle, areaText);
       inner.appendChild(areaBlock);
     }
+    if (props.instruction) {
+      const instructionBlock = document.createElement('div');
+      const instructionTitle = document.createElement('div');
+      instructionTitle.className = 'text-xs uppercase tracking-wide text-amber-100 mb-1';
+      instructionTitle.textContent = 'Safety instructions';
+      const instructionText = document.createElement('div');
+      instructionText.className = 'text-sm text-zinc-100 leading-relaxed whitespace-pre-line';
+      instructionText.textContent = props.instruction;
+      instructionBlock.append(instructionTitle, instructionText);
+      inner.appendChild(instructionBlock);
+    }
     if (description) {
       const descBlock = document.createElement('div');
       const descTitle = document.createElement('div');
@@ -235,21 +247,22 @@ export function updateAlerts(features) {
     }
 
     detailWrap.appendChild(inner);
-    card.append(header, headLineEl, issuedEl, detailWrap);
-
-    card.addEventListener('click', () => {
-      const detail = document.getElementById(detailId);
-      const chevronIcon = card.querySelector('.alert-chevron');
-      const isOpen = detail.style.maxHeight && detail.style.maxHeight !== '0px';
-      if (isOpen) {
-        detail.style.maxHeight = '0px';
-        chevronIcon.style.transform = '';
-      } else {
-        detail.style.maxHeight = detail.scrollHeight + 'px';
-        chevronIcon.style.transform = 'rotate(180deg)';
-      }
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'alert-toggle text-sm text-amber-100 font-semibold mt-3';
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.setAttribute('aria-controls', detailId);
+    const toggleLabel = document.createElement('span');
+    toggleLabel.textContent = 'Show details and safety guidance ';
+    toggle.append(toggleLabel, chevron);
+    toggle.addEventListener('click', () => {
+      detailWrap.hidden = !detailWrap.hidden;
+      toggle.setAttribute('aria-expanded', String(!detailWrap.hidden));
+      toggleLabel.textContent = `${detailWrap.hidden ? 'Show' : 'Hide'} details and safety guidance `;
+      chevron.style.transform = detailWrap.hidden ? '' : 'rotate(180deg)';
     });
 
+    card.append(header, headLineEl, issuedEl, toggle, detailWrap);
     list.appendChild(card);
   });
 }
@@ -265,26 +278,46 @@ export function dismissAlert(feature) {
   });
   updateMainAlertStrip(state.currentAlerts);
   updateAlerts(state.currentAlerts);
+  updateAlertPolygons(state.currentAlerts);
+  updateAlertStatus();
 }
 
 export async function fetchActiveAlerts(lat, lon) {
   try {
     const res = await fetchWithTimeout(`https://api.weather.gov/alerts/active?point=${lat},${lon}`, {}, 8000);
-    if (!res.ok) return [];
+    if (!res.ok) throw new Error(`NWS alerts returned HTTP ${res.status}`);
     const data = await res.json();
-    return data.features || [];
+    if (!Array.isArray(data.features)) throw new Error('NWS alerts response is missing features');
+    return data.features;
   } catch (error) {
-    return [];
+    console.warn('Unable to retrieve NWS alerts:', error);
+    return null;
   }
 }
 
-export function presentAlerts(features, requestId = null) {
+export function updateAlertStatus(now = Date.now()) {
+  const el = document.getElementById('alerts-status');
+  if (!el) return;
+  const { status, checkedAt, total = 0 } = state.alertStatus || {};
+  if (status !== 'ok' || !Number.isFinite(checkedAt)) {
+    el.textContent = 'NWS alert status unavailable. Refresh or check weather.gov for current alerts.';
+    return;
+  }
+  const time = new Date(checkedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const old = !navigator.onLine || now - checkedAt >= STALE_DATA_MS || state.weatherRefreshFailed;
+  const dismissed = Math.max(0, total - state.currentAlerts.length);
+  const count = total ? `${total} active alert${total === 1 ? '' : 's'}${dismissed ? ` (${dismissed} dismissed)` : ''}` : 'No active alerts';
+  el.textContent = `NWS: ${count} when checked ${time}${old ? ' — may be outdated; refresh or check weather.gov.' : '.'}`;
+}
+
+export function presentAlerts(features, status = {}, requestId = null) {
   if (requestId !== null && requestId !== state.weatherRequestId) return;
   const visibleFeatures = (features || []).filter(feature => !isAlertDismissed(feature));
   state.currentAlerts = visibleFeatures;
+  state.alertStatus = { ...status, total: (features || []).length };
   updateMainAlertStrip(visibleFeatures);
 
-  visibleFeatures.forEach(feature => {
+  if (status.notify) visibleFeatures.forEach(feature => {
     const id = feature.id || feature.properties?.id || feature.properties?.event;
     if (id && !state.seenAlertIds.has(id)) {
       state.seenAlertIds.add(id);
@@ -296,6 +329,7 @@ export function presentAlerts(features, requestId = null) {
   });
 
   updateAlerts(visibleFeatures);
+  updateAlertStatus();
   updateAlertPolygons(visibleFeatures);
   // Show the opt-in control whenever alerts are visible and permission is still default.
   if (visibleFeatures.length) updateEnableAlertsButton();

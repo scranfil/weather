@@ -3,6 +3,7 @@ import { FALLBACK_LOCATION, HOURLY_FORECAST_HOURS } from './config.js';
 export const state = {
   useCelsius: localStorage.getItem('useCelsius') === 'true',
   lastWeatherFetchAt: null,
+  weatherRefreshFailed: false,
   lastHourlyPeriods: [],
   lastOpenMeteoData: null,
   cachedWeatherPayload: null,

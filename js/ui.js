@@ -1,4 +1,4 @@
-import { HOURLY_FORECAST_HOURS, STALE_DATA_MS } from './config.js';
+import { HOURLY_FORECAST_HOURS, MAX_OBS_AGE_MIN, STALE_DATA_MS } from './config.js';
 import {
   aqiLabel,
   buildWeatherSummary,
@@ -94,15 +94,23 @@ export function updateFreshnessBadge() {
     }
     return;
   }
-  if (stale) {
-    label.textContent = 'Stale';
+  if (!state.lastWeatherFetchAt) {
+    label.textContent = 'Waiting';
+    if (dot) {
+      dot.classList.remove('bg-emerald-400', 'animate-pulse', 'bg-amber-400');
+      dot.classList.add('bg-zinc-400');
+    }
+    return;
+  }
+  if (stale || state.weatherRefreshFailed) {
+    label.textContent = state.weatherRefreshFailed ? 'Update failed' : 'Stale';
     if (dot) {
       dot.classList.remove('bg-emerald-400', 'animate-pulse', 'bg-zinc-400');
       dot.classList.add('bg-amber-400');
     }
     return;
   }
-  label.textContent = 'Live';
+  label.textContent = state.lastWeatherFetchAt ? 'Updated' : 'Waiting';
   if (dot) {
     dot.classList.remove('bg-amber-400', 'bg-zinc-400');
     dot.classList.add('bg-emerald-400', 'animate-pulse');
@@ -152,7 +160,8 @@ export function updateWeatherMeta(locationName = state.currentLocationName, upda
     radarSep?.classList.toggle('hidden', !name);
   }
 
-  const whenMs = updatedAt || state.lastWeatherFetchAt || Date.now();
+  const whenMs = updatedAt || state.lastWeatherFetchAt;
+  if (!whenMs) return;
   const when = new Date(whenMs);
   const timeLabel = when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 
@@ -164,6 +173,116 @@ export function updateWeatherMeta(locationName = state.currentLocationName, upda
     footerUpdated.textContent = timeLabel;
     footerUpdated.dateTime = when.toISOString();
   }
+}
+
+export function updateDataStatus(payload, fetchedAt = state.lastWeatherFetchAt, now = Date.now()) {
+  const el = document.getElementById('weather-data-status');
+  if (!el) return;
+  if (!payload) {
+    el.textContent = 'Weather data not yet available.';
+    return;
+  }
+  const fetched = Number.isFinite(fetchedAt) ? new Date(fetchedAt) : null;
+  const fetchLabel = fetched && Number.isFinite(fetched.getTime())
+    ? `App fetched ${fetched.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`
+    : 'App fetch time unavailable';
+  const observed = Date.parse(payload.observation?.timestamp);
+  const station = payload.stationId ? ` (${payload.stationId})` : '';
+  let observation = 'NWS observation time unavailable';
+  if (Number.isFinite(observed) && observed <= now) {
+    const minutes = Math.floor((now - observed) / 60000);
+    observation = `NWS observation${station}: ${minutes} min ago${minutes >= MAX_OBS_AGE_MIN ? ' (old)' : ''}`;
+  }
+  const hasForecastTemperature = Number.isFinite(getCurrentHourlyPeriod(payload.hourlyPeriods || [])?.temperature)
+    || Number.isFinite((payload.forecastContextPeriod || payload.forecastPeriod)?.temperature);
+  const temperature = Number.isFinite(payload.observation?.temperature?.value)
+    ? 'Temperature: observation'
+    : hasForecastTemperature ? 'Temperature: NWS forecast' : 'Temperature source unavailable';
+  el.textContent = `${fetchLabel} · ${observation} · ${temperature}`;
+}
+
+export function precipitationSlots(data, now = Date.now()) {
+  if (data?.minutely_15_units?.precipitation !== 'mm' || data?.minutely_15_units?.time !== 'unixtime'
+    || typeof data?.timezone !== 'string' || !data.timezone) return [];
+  const times = data.minutely_15?.time;
+  const amounts = data.minutely_15?.precipitation;
+  if (!Array.isArray(times) || !Array.isArray(amounts)) return [];
+  return times.map((time, index) => {
+    const timestamp = Number.isFinite(time) ? time * 1000 : NaN;
+    const amount = amounts[index];
+    return { timestamp, amount: Number.isFinite(amount) && amount >= 0 ? amount : null };
+  }).filter(slot => Number.isFinite(slot.timestamp) && slot.timestamp > now && slot.timestamp <= now + 4 * 3600000);
+}
+
+export function updatePrecipitationTimeline(data, { hourlyPeriods = [], timeZone = data?.timezone, now = Date.now() } = {}) {
+  const summary = document.getElementById('precipitation-summary');
+  const timeline = document.getElementById('precipitation-timeline');
+  const source = document.getElementById('precipitation-source');
+  if (!summary || !timeline || !source) return;
+  timeline.replaceChildren();
+  const slots = precipitationSlots(data, now);
+  const hasOpenMeteo = slots.some(slot => slot.amount !== null);
+  const hourlySlots = (hourlyPeriods || []).filter(period => {
+    const start = Date.parse(period.startTime);
+    const end = Date.parse(period.endTime);
+    return Number.isFinite(start) && Number.isFinite(end) && end > now && start < now + 4 * 3600000;
+  });
+  const displaySlots = hasOpenMeteo ? slots : hourlySlots;
+  source.textContent = hasOpenMeteo
+    ? 'Open-Meteo forecast · amount per 15 minutes, not radar or observed precipitation'
+    : hourlySlots.length
+      ? 'NWS hourly forecast · chance per hour, not a 15-minute amount or observed precipitation'
+      : 'Open-Meteo and NWS precipitation outlooks unavailable';
+  timeline.setAttribute('aria-label', hasOpenMeteo
+    ? '15-minute precipitation amounts from Open-Meteo'
+    : hourlySlots.length ? 'Hourly precipitation chances from NWS' : 'Precipitation outlook unavailable');
+  if (!displaySlots.length) {
+    summary.textContent = 'Precipitation outlook unavailable. Try refreshing.';
+    return;
+  }
+  summary.textContent = hasOpenMeteo
+    ? 'Next up to 4 hours · amounts end at the time shown. Bars are scaled to 2 mm per interval.'
+    : '15-minute Open-Meteo outlook unavailable. Showing NWS hourly precipitation chances for the next 4 hours.';
+  let formatter;
+  try {
+    formatter = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZoneName: 'short', timeZone: hasOpenMeteo ? data.timezone : timeZone });
+  } catch (error) {
+    console.warn('Invalid precipitation forecast timezone:', error);
+    summary.textContent = 'Precipitation outlook unavailable: location time zone is invalid.';
+    return;
+  }
+  displaySlots.forEach((entry) => {
+    const timestamp = hasOpenMeteo ? entry.timestamp : Date.parse(entry.startTime);
+    const amount = hasOpenMeteo ? entry.amount : null;
+    const chance = hasOpenMeteo ? null : precipitationChance(entry);
+    const slot = document.createElement('div');
+    slot.className = 'precip-slot';
+    const time = document.createElement('div');
+    time.className = 'precip-time';
+    time.textContent = formatter.format(new Date(timestamp));
+    const track = document.createElement('div');
+    track.className = 'precip-bar-track';
+    track.setAttribute('aria-hidden', 'true');
+    const bar = document.createElement('div');
+    const value = hasOpenMeteo ? amount : chance;
+    bar.className = `precip-bar${value === null ? ' missing' : ''}`;
+    bar.style.height = `${value === null ? 3 : Math.max(3, Math.min(64, hasOpenMeteo ? amount / 2 * 64 : chance / 100 * 64))}px`;
+    track.appendChild(bar);
+    const label = document.createElement('div');
+    label.textContent = hasOpenMeteo ? (amount === null ? 'No data' : `${amount.toFixed(2)} mm`) : formatPrecipitationChance(entry);
+    slot.append(time, track, label);
+    timeline.appendChild(slot);
+  });
+}
+
+function precipitationChance(period) {
+  const value = period?.probabilityOfPrecipitation?.value;
+  return Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
+}
+
+export function formatPrecipitationChance(period) {
+  const chance = precipitationChance(period);
+  return chance === null ? 'Unavailable' : `${Math.round(chance)}%`;
 }
 
 export function setSectionError(id, message) {
@@ -352,7 +471,7 @@ export function updateHourlyForecast(periods, hours = HOURLY_FORECAST_HOURS) {
     precipIcon.className = 'fa-solid fa-droplet text-[10px] opacity-90';
     precipIcon.setAttribute('aria-hidden', 'true');
     const precipVal = document.createElement('span');
-    precipVal.textContent = `${period.probabilityOfPrecipitation?.value || 0}%`;
+    precipVal.textContent = formatPrecipitationChance(period);
     precipWrap.append(precipIcon, precipVal);
 
     const windWrap = document.createElement('div');
@@ -432,7 +551,8 @@ export function updateDailyForecast(periods) {
     condEl.textContent = condition;
     const precipEl = document.createElement('div');
     precipEl.className = 'daily-card-precip';
-    precipEl.textContent = `${dayPeriod.probabilityOfPrecipitation?.value || 10}% chance`;
+    const chance = formatPrecipitationChance(dayPeriod);
+    precipEl.textContent = chance === 'Unavailable' ? 'Chance unavailable' : `${chance} chance`;
     info.append(condEl, precipEl);
     bottom.append(iconWrap, info);
     div.append(top, bottom);
@@ -469,8 +589,8 @@ export function showForecastDetails(dayPeriod, nightPeriod) {
 
   const dayDetails = dayPeriod.detailedForecast || dayPeriod.shortForecast || 'No details available.';
   const nightDetails = nightPeriod.detailedForecast || nightPeriod.shortForecast || 'No details available.';
-  const dayPrecip = dayPeriod.probabilityOfPrecipitation?.value || 0;
-  const nightPrecip = nightPeriod.probabilityOfPrecipitation?.value || 0;
+  const dayPrecip = formatPrecipitationChance(dayPeriod);
+  const nightPrecip = formatPrecipitationChance(nightPeriod);
   const dayWind = dayPeriod.windSpeed ? `${dayPeriod.windSpeed} ${dayPeriod.windDirection || ''}`.trim() : 'N/A';
   const nightWind = nightPeriod.windSpeed ? `${nightPeriod.windSpeed} ${nightPeriod.windDirection || ''}`.trim() : 'N/A';
 
@@ -487,7 +607,7 @@ export function showForecastDetails(dayPeriod, nightPeriod) {
   dayGrid.className = 'grid grid-cols-2 gap-2 text-xs';
   dayGrid.append(
     labeledStat('High:', formatModalTemp(dayPeriod.temperature)),
-    labeledStat('Precip:', `${dayPrecip}%`),
+    labeledStat('Precip:', dayPrecip),
     labeledStat('Wind:', dayWind)
   );
   daySection.append(dayTitle, dayText, dayGrid);
@@ -503,7 +623,7 @@ export function showForecastDetails(dayPeriod, nightPeriod) {
   nightGrid.className = 'grid grid-cols-2 gap-2 text-xs';
   nightGrid.append(
     labeledStat('Low:', formatModalTemp(nightPeriod.temperature)),
-    labeledStat('Precip:', `${nightPrecip}%`),
+    labeledStat('Precip:', nightPrecip),
     labeledStat('Wind:', nightWind)
   );
   nightSection.append(nightTitle, nightText, nightGrid);
