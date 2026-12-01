@@ -94,21 +94,6 @@ body { font-family: 'Inter', system-ui, sans-serif; }
             border: 1px solid rgba(248,113,113,0.25);
         }
 
-        .precip-outlook {
-            background: rgba(255,255,255,0.04);
-            border: 1px solid rgba(255,255,255,0.1);
-        }
-        .precip-timeline {
-            display: flex;
-            gap: 0.6rem;
-            overflow-x: auto;
-            padding: 1rem 0 0.25rem;
-        }
-        .precip-slot { flex: 0 0 6.5rem; text-align: center; font-size: 0.75rem; color: #e4e4e7; }
-        .precip-time { white-space: nowrap; }
-        .precip-bar-track { height: 4rem; display: flex; align-items: end; justify-content: center; margin: 0.35rem 0; }
-        .precip-bar { width: 1.5rem; min-height: 3px; border-radius: 0.3rem; background: #60a5fa; }
-        .precip-bar.missing { background: #71717a; }
         .alert-card { overflow-wrap: anywhere; }
         .alert-link { text-decoration: underline; flex-shrink: 0; }
         .alert-toggle:focus-visible, .alert-dismiss:focus-visible {

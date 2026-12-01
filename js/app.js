@@ -20,7 +20,6 @@ import {
   updateFreshnessBadge,
   updateDataStatus,
   updateHourlyForecast,
-  updatePrecipitationTimeline,
   updateStaleBanner,
   updateUnitToggleButton
 } from './ui.js';
@@ -110,10 +109,6 @@ setInterval(() => {
   renderLightningStrikes();
   updateStaleBanner();
   updateDataStatus(state.cachedWeatherPayload);
-  updatePrecipitationTimeline(state.cachedWeatherPayload?.precipitationTimeline, {
-    hourlyPeriods: state.cachedWeatherPayload?.hourlyPeriods,
-    timeZone: state.cachedWeatherPayload?.timeZone
-  });
   updateAlertStatus();
 }, 60000);
 

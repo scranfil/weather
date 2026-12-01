@@ -39,7 +39,7 @@ CARTO basemap keys in `js/config.js` are referer-locked (GitHub Pages vs localho
 - Manifest icons: `icon-192.png`, `icon-512.png`, plus `icon.svg`
 - Alert notifications are opt-in via **Enable notifications** when alerts are present
 - Alert status identifies failed or older NWS checks; saved alerts are not a substitute for current official warnings
-- Weather fetch time is separate from the NWS observation age and station. The 15-minute Open-Meteo precipitation outlook is a forecast, not observed radar; temporary failures are retried once, then an explicitly labeled NWS hourly precipitation-chance forecast is shown if available
+- Weather fetch time is separate from the NWS observation age and station
 - NWS precipitation chance preserves 0% and displays unavailable when the forecast omits a usable probability
 - Lightning WebSocket starts only when the Lightning control is turned on
 - Leaflet CSS/JS load on first radar use

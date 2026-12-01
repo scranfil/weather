@@ -2,17 +2,16 @@ import './dom-shim.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { fetchActiveAlerts, presentAlerts } from '../js/alerts.js';
+import { getMinutelyPrecipCondition } from '../js/conditions.js';
 import { resetNwsProxyForTests } from '../js/net.js';
-import { fetchPrecipitationTimeline } from '../js/nws.js';
+import { fetchOpenMeteoExtras } from '../js/nws.js';
 import { state } from '../js/state.js';
 import {
   formatPrecipitationChance,
-  precipitationSlots,
   showForecastDetails,
   updateDailyForecast,
   updateDataStatus,
-  updateHourlyForecast,
-  updatePrecipitationTimeline
+  updateHourlyForecast
 } from '../js/ui.js';
 
 class Element {
@@ -113,29 +112,6 @@ test('weather status separates fetch time, old station observation, and forecast
   assert.match(elements.get('weather-data-status').textContent, /fetch time unavailable.*observation time unavailable/i);
 });
 
-test('timeline uses location time and treats missing amounts as unknown, not dry', () => {
-  setup('precipitation-summary', 'precipitation-timeline', 'precipitation-source');
-  const now = Date.parse('2026-11-01T05:30:00Z');
-  const data = {
-    timezone: 'America/New_York',
-    minutely_15_units: { time: 'unixtime', precipitation: 'mm' },
-    minutely_15: {
-      time: [(now - 900000) / 1000, (now + 900000) / 1000, (now + 3600000) / 1000],
-      precipitation: [1, 0, null]
-    }
-  };
-  assert.equal(precipitationSlots(data, now).length, 2);
-  updatePrecipitationTimeline(data, { now });
-  const slots = elements.get('precipitation-timeline').children;
-  assert.equal(slots[0].children[0].textContent, '1:45 AM EDT');
-  assert.equal(slots[0].children[2].textContent, '0.00 mm');
-  assert.equal(slots[1].children[0].textContent, '1:30 AM EST');
-  assert.equal(slots[1].children[2].textContent, 'No data');
-  updatePrecipitationTimeline({ ...data, minutely_15_units: {} }, { now });
-  assert.match(elements.get('precipitation-summary').textContent, /unavailable/);
-  assert.equal(elements.get('precipitation-timeline').children.length, 0);
-});
-
 test('NWS chance keeps zero, nonzero, and missing values distinct in hourly, daily and detail views', () => {
   setup('hourly-forecast', 'daily-forecast', 'forecast-modal', 'modal-date', 'modal-content', 'forecast-modal-close');
   const periods = [0, 40, null].flatMap((value, index) => {
@@ -167,67 +143,26 @@ test('NWS chance keeps zero, nonzero, and missing values distinct in hourly, dai
   });
 });
 
-test('NWS hourly fallback labels percentages and missing chances without claiming 15-minute amounts', () => {
-  setup('precipitation-summary', 'precipitation-timeline', 'precipitation-source');
-  const now = Date.parse('2026-03-01T12:00:00Z');
-  const hourlyPeriods = [
-    { startTime: '2026-03-01T07:00:00-05:00', endTime: '2026-03-01T08:00:00-05:00', probabilityOfPrecipitation: { value: 0 } },
-    { startTime: '2026-03-01T08:00:00-05:00', endTime: '2026-03-01T09:00:00-05:00', probabilityOfPrecipitation: { value: 70 } },
-    { startTime: '2026-03-01T09:00:00-05:00', endTime: '2026-03-01T10:00:00-05:00', probabilityOfPrecipitation: { value: null } }
-  ];
-  updatePrecipitationTimeline(null, { hourlyPeriods, timeZone: 'America/New_York', now });
-  assert.match(elements.get('precipitation-summary').textContent, /NWS hourly precipitation chances/);
-  assert.match(elements.get('precipitation-source').textContent, /not a 15-minute amount/);
-  assert.equal(elements.get('precipitation-timeline').attributes['aria-label'], 'Hourly precipitation chances from NWS');
-  assert.deepEqual(elements.get('precipitation-timeline').children.map(slot => slot.children[2].textContent),
-    ['0%', '70%', 'Unavailable']);
-  updatePrecipitationTimeline(null, { hourlyPeriods: [], now });
-  assert.match(elements.get('precipitation-summary').textContent, /unavailable/);
-  assert.match(elements.get('precipitation-source').textContent, /Open-Meteo and NWS.*unavailable/);
-});
-
-test('Open-Meteo precipitation fetch retries a temporary 503 once, not permanent or deferred failures', async () => {
+test('Open-Meteo extras retain minutely data for current rain conditions', async () => {
   const originalFetch = globalThis.fetch;
-  const originalWarn = console.warn;
-  console.warn = () => {};
-  const data = { minutely_15: { time: [123], precipitation: [0] } };
+  const data = {
+    minutely_15: {
+      time: [new Date().toISOString()],
+      precipitation: [1.2],
+      precipitation_probability: [60]
+    }
+  };
+  const requests = [];
   try {
-    let attempts = 0;
-    globalThis.fetch = async () => {
-      attempts++;
-      return attempts === 1 ? new Response('{}', { status: 503 }) : Response.json(data);
+    globalThis.fetch = async url => {
+      requests.push(new URL(url));
+      return Response.json(url.includes('air-quality-api') ? {} : data);
     };
-    assert.deepEqual(await fetchPrecipitationTimeline(40, -85), data);
-    assert.equal(attempts, 2);
-
-    attempts = 0;
-    globalThis.fetch = async () => { attempts++; return new Response('{}', { status: 400 }); };
-    assert.equal(await fetchPrecipitationTimeline(40, -85), null);
-    assert.equal(attempts, 1);
-
-    attempts = 0;
-    globalThis.fetch = async () => {
-      attempts++;
-      return new Response('{}', { status: 429, headers: { 'Retry-After': '60' } });
-    };
-    assert.equal(await fetchPrecipitationTimeline(40, -85), null);
-    assert.equal(attempts, 1);
-
-    attempts = 0;
-    globalThis.fetch = async () => {
-      attempts++;
-      if (attempts === 1) throw new TypeError('Temporary network failure');
-      return Response.json(data);
-    };
-    assert.deepEqual(await fetchPrecipitationTimeline(40, -85), data);
-    assert.equal(attempts, 2);
-
-    attempts = 0;
-    globalThis.fetch = async () => { attempts++; return new Response('invalid json'); };
-    assert.equal(await fetchPrecipitationTimeline(40, -85), null);
-    assert.equal(attempts, 1);
+    const extras = await fetchOpenMeteoExtras(40, -85);
+    const forecastRequest = requests.find(url => url.hostname === 'api.open-meteo.com');
+    assert.equal(forecastRequest.searchParams.get('minutely_15'), 'precipitation,precipitation_probability');
+    assert.equal(getMinutelyPrecipCondition(extras.minutely_15), 'Rain');
   } finally {
     globalThis.fetch = originalFetch;
-    console.warn = originalWarn;
   }
 });

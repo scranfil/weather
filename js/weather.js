@@ -15,7 +15,6 @@ import { noteFavoriteObservation, refreshFavoritesTemps } from './favorites.js';
 import { fetchWithTimeout } from './net.js';
 import {
   fetchOpenMeteoExtras,
-  fetchPrecipitationTimeline,
   fetchSunTimes,
   fetchTodayStationHighF,
   getPointsData,
@@ -34,7 +33,6 @@ import {
   updateExtrasFromOpenMeteo,
   updateHourlyForecast,
   updateMoonPhase,
-  updatePrecipitationTimeline,
   updateRightNowInsight,
   updateStaleBanner,
   updateSunCard,
@@ -71,7 +69,6 @@ export function renderWeatherView(payload, { notifyAlerts = false } = {}) {
   document.querySelectorAll('.temp-unit-label').forEach(el => {
     el.textContent = state.useCelsius ? '°C' : '°F';
   });
-  updatePrecipitationTimeline(payload.precipitationTimeline, { hourlyPeriods: payload.hourlyPeriods, timeZone: payload.timeZone });
   presentAlerts(payload.alertFeatures || payload.conditionOptions?.alerts || [], {
     ...payload.alertCheck,
     notify: notifyAlerts
@@ -166,7 +163,6 @@ export async function fetchWeather(lat, lon, locationName = null, options = {}) 
     if (card) card.style.opacity = '0.6';
     resetLocationScopedUI();
     presentAlerts([], { status: 'unavailable' });
-    updatePrecipitationTimeline(null);
     primeRadarForLocation(lat, lon);
   }
 
@@ -207,14 +203,13 @@ export async function fetchWeather(lat, lon, locationName = null, options = {}) 
     const stationsResponse = await fetchWithTimeout(stationUrl, {}, 10000);
     if (!stationsResponse.ok) throw new Error('Failed to load observation stations');
 
-    const [stationsData, forecastRes, hourlyRes, gridRes, openMeteoData, alertResult, precipitationTimeline] = await Promise.all([
+    const [stationsData, forecastRes, hourlyRes, gridRes, openMeteoData, alertResult] = await Promise.all([
       stationsResponse.json(),
       fetchWithTimeout(forecastUrl, {}, 10000),
       fetchWithTimeout(forecastHourlyUrl, {}, 10000),
       fetchWithTimeout(forecastGridUrl, {}, 10000),
       fetchOpenMeteoExtras(lat, lon),
-      fetchActiveAlerts(lat, lon).then(features => ({ features, checkedAt: Date.now() })),
-      fetchPrecipitationTimeline(lat, lon)
+      fetchActiveAlerts(lat, lon).then(features => ({ features, checkedAt: Date.now() }))
     ]);
 
     if (!forecastRes.ok) throw new Error('Failed to load forecast');
@@ -270,10 +265,8 @@ export async function fetchWeather(lat, lon, locationName = null, options = {}) 
       forecastContextPeriod,
       periods,
       hourlyPeriods,
-      timeZone: pointsData.properties.timeZone,
       conditionOptions,
       openMeteoData,
-      precipitationTimeline,
       alertFeatures: alertFeatures || [],
       alertCheck: { status: alertFeatures === null ? 'unavailable' : 'ok', checkedAt: alertResult.checkedAt },
       insightContext: {
@@ -308,7 +301,6 @@ export async function fetchWeather(lat, lon, locationName = null, options = {}) 
         setSectionError('hourly-error', 'Could not load the requested location. Showing the previous location instead.');
       } else {
         presentAlerts([], { status: 'unavailable' });
-        updatePrecipitationTimeline(null);
         updateDataStatus(null);
         updateStaleBanner();
         setSectionError('hourly-error', error.message || 'Weather data could not be loaded.');
