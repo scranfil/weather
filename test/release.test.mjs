@@ -1,8 +1,9 @@
 import './dom-shim.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { fetchActiveAlerts, presentAlerts } from '../js/alerts.js';
+import { dismissAlert, fetchActiveAlerts, presentAlerts, updateAlertStatus } from '../js/alerts.js';
 import { getMinutelyPrecipCondition } from '../js/conditions.js';
+import { STALE_DATA_MS } from '../js/config.js';
 import { resetNwsProxyForTests } from '../js/net.js';
 import { fetchOpenMeteoExtras } from '../js/nws.js';
 import { state } from '../js/state.js';
@@ -21,7 +22,17 @@ class Element {
     this.style = {};
     this.dataset = {};
     this.hidden = false;
-    this.classList = { add() {}, remove() {}, toggle() {}, contains() { return false; } };
+    const classes = new Set();
+    this.classList = {
+      add: name => classes.add(name),
+      remove: name => classes.delete(name),
+      contains: name => classes.has(name),
+      toggle(name, force = !classes.has(name)) {
+        if (force) classes.add(name);
+        else classes.delete(name);
+        return force;
+      }
+    };
   }
   append(...children) { this.children.push(...children); }
   appendChild(child) { this.children.push(child); return child; }
@@ -49,6 +60,7 @@ function setup(...ids) {
 afterEach(() => {
   resetNwsProxyForTests();
   state.currentAlerts = [];
+  state.alertStatus = null;
   state.dismissedAlertIds = new Set();
   state.weatherRefreshFailed = false;
   navigator.onLine = true;
@@ -99,6 +111,60 @@ test('alert cards expose all alerts and accessible safety guidance; failed or st
   assert.match(elements.get('alerts-status').textContent, /unavailable/i);
   presentAlerts([], { status: 'ok', checkedAt: checkedAt - 21 * 60000 });
   assert.match(elements.get('alerts-status').textContent, /may be outdated/);
+});
+
+test('alert cards and alert status have separate visibility for empty, failed, stale and active checks', () => {
+  setup('alerts-section', 'alerts-list', 'alerts-status', 'main-alert-strip', 'main-alert-strip-text');
+  const checkedAt = Date.now();
+  const section = elements.get('alerts-section');
+  const status = elements.get('alerts-status');
+
+  presentAlerts([], { status: 'ok', checkedAt });
+  assert.equal(section.classList.contains('hidden'), true);
+  assert.equal(status.classList.contains('hidden'), true);
+
+  presentAlerts([], { status: 'unavailable' });
+  assert.equal(section.classList.contains('hidden'), true);
+  assert.equal(status.classList.contains('hidden'), false);
+  assert.match(status.textContent, /unavailable/i);
+
+  presentAlerts([], { status: 'ok' });
+  assert.equal(section.classList.contains('hidden'), true);
+  assert.equal(status.classList.contains('hidden'), false);
+  assert.match(status.textContent, /unavailable/i);
+
+  presentAlerts([], { status: 'ok', checkedAt });
+  updateAlertStatus(checkedAt + STALE_DATA_MS);
+  assert.equal(section.classList.contains('hidden'), true);
+  assert.equal(status.classList.contains('hidden'), false);
+  assert.match(status.textContent, /may be outdated/);
+
+  navigator.onLine = false;
+  updateAlertStatus(checkedAt);
+  assert.equal(section.classList.contains('hidden'), true);
+  assert.equal(status.classList.contains('hidden'), false);
+  assert.match(status.textContent, /may be outdated/);
+
+  navigator.onLine = true;
+  state.weatherRefreshFailed = true;
+  updateAlertStatus(checkedAt);
+  assert.equal(section.classList.contains('hidden'), true);
+  assert.equal(status.classList.contains('hidden'), false);
+  assert.match(status.textContent, /may be outdated/);
+
+  state.weatherRefreshFailed = false;
+  updateAlertStatus(checkedAt);
+  assert.equal(section.classList.contains('hidden'), true);
+  assert.equal(status.classList.contains('hidden'), true);
+
+  const alert = { id: 'active-alert', properties: { event: 'Tornado Warning', severity: 'Severe' } };
+  presentAlerts([alert], { status: 'ok', checkedAt });
+  assert.equal(section.classList.contains('hidden'), false);
+  assert.equal(status.classList.contains('hidden'), false);
+  dismissAlert(alert);
+  assert.equal(section.classList.contains('hidden'), true);
+  assert.equal(status.classList.contains('hidden'), false);
+  assert.match(status.textContent, /1 active alert \(1 dismissed\)/);
 });
 
 test('weather status separates fetch time, old station observation, and forecast temperature', () => {

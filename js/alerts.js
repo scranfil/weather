@@ -140,7 +140,6 @@ export function updateAlerts(features) {
   list.replaceChildren();
 
   const visibleFeatures = (features || []).filter(feature => !isAlertDismissed(feature));
-  section.classList.remove('hidden');
   if (!visibleFeatures.length) {
     document.getElementById('enable-alerts-btn')?.classList.add('hidden');
     return;
@@ -298,13 +297,17 @@ export async function fetchActiveAlerts(lat, lon) {
 export function updateAlertStatus(now = Date.now()) {
   const el = document.getElementById('alerts-status');
   if (!el) return;
+  const section = document.getElementById('alerts-section');
+  section?.classList.toggle('hidden', state.currentAlerts.length === 0);
   const { status, checkedAt, total = 0 } = state.alertStatus || {};
   if (status !== 'ok' || !Number.isFinite(checkedAt)) {
+    el.classList.remove('hidden');
     el.textContent = 'NWS alert status unavailable. Refresh or check weather.gov for current alerts.';
     return;
   }
   const time = new Date(checkedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const old = !navigator.onLine || now - checkedAt >= STALE_DATA_MS || state.weatherRefreshFailed;
+  el.classList.toggle('hidden', total === 0 && !old);
   const dismissed = Math.max(0, total - state.currentAlerts.length);
   const count = total ? `${total} active alert${total === 1 ? '' : 's'}${dismissed ? ` (${dismissed} dismissed)` : ''}` : 'No active alerts';
   el.textContent = `NWS: ${count} when checked ${time}${old ? ' — may be outdated; refresh or check weather.gov.' : '.'}`;
