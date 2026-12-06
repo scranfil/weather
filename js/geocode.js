@@ -212,30 +212,30 @@ export function bindSearchAutocomplete() {
   });
 
   input.addEventListener('keydown', function (event) {
+    if (event.isComposing) return;
     const items = acList.querySelectorAll('[role="option"]');
-    if (!items.length) return;
-    if (event.key === 'ArrowDown') {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (acIndex >= 0) {
+        const result = acResults[acIndex];
+        const city = placeLabel(result);
+        input.value = city;
+        close();
+        fetchWeather(parseFloat(result.lat), parseFloat(result.lon), city);
+      } else {
+        close();
+        searchLocation();
+      }
+    } else if (!items.length) {
+      return;
+    } else if (event.key === 'ArrowDown') {
       event.preventDefault();
       setActiveOption(Math.min(acIndex + 1, items.length - 1));
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       setActiveOption(Math.max(acIndex - 1, 0));
-    } else if (event.key === 'Enter' && acIndex >= 0) {
-      event.preventDefault();
-      const result = acResults[acIndex];
-      const city = placeLabel(result);
-      input.value = city;
-      close();
-      fetchWeather(parseFloat(result.lat), parseFloat(result.lon), city);
     } else if (event.key === 'Escape') {
       close();
-    }
-  });
-
-  input.addEventListener('keypress', function (event) {
-    if (event.key === 'Enter' && acIndex < 0) {
-      close();
-      searchLocation();
     }
   });
 

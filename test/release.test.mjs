@@ -4,6 +4,7 @@ import { afterEach, test } from 'node:test';
 import { dismissAlert, fetchActiveAlerts, presentAlerts, updateAlertStatus } from '../js/alerts.js';
 import { getMinutelyPrecipCondition } from '../js/conditions.js';
 import { STALE_DATA_MS } from '../js/config.js';
+import { bindSearchAutocomplete } from '../js/geocode.js';
 import { resetNwsProxyForTests } from '../js/net.js';
 import { fetchOpenMeteoExtras } from '../js/nws.js';
 import { state } from '../js/state.js';
@@ -38,15 +39,19 @@ class Element {
   appendChild(child) { this.children.push(child); return child; }
   replaceChildren(...children) { this.children = children; }
   setAttribute(name, value) { this.attributes[name] = value; }
+  removeAttribute(name) { delete this.attributes[name]; }
+  querySelectorAll() { return []; }
   addEventListener(name, callback) { this[name] = callback; }
   focus() {}
+  remove() {}
 }
 
 const elements = new Map();
 globalThis.document = {
   getElementById: id => elements.get(id) || null,
   createElement: () => new Element(),
-  createTextNode: text => text
+  createTextNode: text => text,
+  addEventListener() {}
 };
 globalThis.window = {};
 globalThis.HTMLElement = Element;
@@ -176,6 +181,31 @@ test('weather status separates fetch time, old station observation, and forecast
   assert.match(elements.get('weather-data-status').textContent, /Temperature: NWS forecast/);
   updateDataStatus({ observation: {} }, null, now);
   assert.match(elements.get('weather-data-status').textContent, /fetch time unavailable.*observation time unavailable/i);
+});
+
+test('search submits on Enter without the search button and waits for text composition', async () => {
+  setup('location-input', 'autocomplete-list', 'search-wrapper', 'toast-container');
+  const input = elements.get('location-input');
+  input.value = ' Indianapolis ';
+  bindSearchAutocomplete();
+  const originalFetch = globalThis.fetch;
+  const requests = [];
+  let prevented = 0;
+  try {
+    globalThis.fetch = async url => {
+      requests.push(new URL(url));
+      return Response.json([]);
+    };
+    input.keydown({ key: 'Enter', isComposing: true, preventDefault() { prevented++; } });
+    assert.equal(requests.length, 0);
+    input.keydown({ key: 'Enter', isComposing: false, preventDefault() { prevented++; } });
+    assert.equal(prevented, 1);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].searchParams.get('q'), 'Indianapolis');
+    await new Promise(resolve => setTimeout(resolve, 0));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test('NWS chance keeps zero, nonzero, and missing values distinct in hourly, daily and detail views', () => {

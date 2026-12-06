@@ -1,6 +1,6 @@
 import { APP_USER_AGENT } from './js/config.js';
 
-const CACHE_NAME = 'weather-pwa-v19';
+const CACHE_NAME = 'weather-pwa-v20';
 const APP_SHELL = [
   './',
   './index.html',
